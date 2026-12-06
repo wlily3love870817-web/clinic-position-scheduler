@@ -1131,7 +1131,7 @@ function renderSheet(){
  h+=`<tr><td colspan="2" class="lbl">注意事項</td><td colspan="14" class="red" style="text-align:center">${esc2(gv('noteAll'))}</td></tr>`;
  h+=`<tr><td colspan="2" class="lbl">鑰匙歸還</td>${days.map(i=>{
   const k=keyInfo(i);
-  const keyTxt=k.any?`${k.ret.length?k.ret.join('、'):'無'}\n\n已歸還留院鑰匙：${k.inClinic} 把（共 ${KEY_TOTAL} 把）`:'';
+  const keyTxt=k.any?`${k.ret.length?k.ret.join('、'):'無'}\n\n留院鑰匙：${k.inClinic} 把（共 ${KEY_TOTAL} 把）`:'';
   const base=[gv('dayNt'+i),keyTxt].filter(Boolean).join('\n');
   return ecell(`${i}_n_eret`,'red',base,2);
  }).join('')}</tr>`;
