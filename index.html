@@ -625,9 +625,7 @@ function showDay(i){
 function clearShift(d,s){
  document.querySelectorAll(`#panel${d} .shift[data-s="${s}"] .work`).forEach(x=>x.checked=false);
  updateOverview();
- refreshSheet();
 }
-
 function updateOverview(){
  const SN=['早','午','晚'];
  for(let d=0;d<7;d++){
@@ -716,19 +714,11 @@ function renderRolePanel(){
 let SUPLIST=[];   // [{name:顯示名, full:全名, from:所屬院所}]
 const isSup=n=>SUPLIST.some(x=>x.name===n);
 function workChips(i,j){
- return ALL_WORKERS.map((p,k)=>`<label class="chip"><input class="work" type="checkbox" id="w${i}_${j}_${k}" onchange="updateOverview();refreshSheet()"
-><span>${p}<em class="rtag" data-n="${esc(p)}">${roleTag(p)}</em></span></label>`).join('');
+ return ALL_WORKERS.map((p,k)=>`<label class="chip"><input class="work" type="checkbox" id="w${i}_${j}_${k}" onchange="updateOverview()"><span>${p}<em class="rtag" data-n="${esc(p)}">${roleTag(p)}</em></span></label>`).join('');
 }
-// function keyChips(i,j){
-//  return ALL_WORKERS.slice(0,BASE_N).map((p,k)=>`<label class="chip key"><input class="keyck" type="checkbox" id="k${i}_${j}_${k}" onchange="refreshSheet()"><span>${p}</span></label>`).join('');
-// }
 function keyChips(i,j){
- // 編號沿用 ALL_WORKERS 的索引，稜禎不產生勾選框，支援人力也不列入
- return ALL_WORKERS.slice(0,BASE_N).map((p,k)=>NO_KEY.includes(p)?'':
-  `<label class="chip key"><input class="keyck" type="checkbox" id="k${i}_${j}_${k}" onchange="refreshSheet()"><span>${p}</span></label>`
- ).join('');
+ return ALL_WORKERS.slice(0,BASE_N).map((p,k)=>`<label class="chip key"><input class="keyck" type="checkbox" id="k${i}_${j}_${k}" onchange="refreshSheet()"><span>${p}</span></label>`).join('');
 }
-
 function rebuildPeople(){
  for(let i=0;i<7;i++)for(let j=0;j<3;j++){
   const wc=document.getElementById(`wc${i}_${j}`);if(wc)wc.innerHTML=workChips(i,j);
@@ -1140,12 +1130,11 @@ function renderSheet(){
  }
  h+=`<tr><td colspan="2" class="lbl">注意事項</td><td colspan="14" class="red" style="text-align:center">${esc2(gv('noteAll'))}</td></tr>`;
  h+=`<tr><td colspan="2" class="lbl">鑰匙歸還</td>${days.map(i=>{
-  const k=keyInfo(i);   // 依目前的上班與鑰匙勾選即時計算，不存進 EDITS
-  const keyTxt=`歸還：${k.ret.length?k.ret.join('、'):'無'}\n身上留有鑰匙：${k.out.length?`${k.out.join('、')}（${k.out.length} 把）`:'無'}\n留院鑰匙：${k.inClinic} 把（共 ${KEY_TOTAL} 把）`;
-  const note=gv('dayNt'+i);
-  return `<td colspan="2" class="red">${esc2([note,keyTxt].filter(Boolean).join('\n'))}</td>`;
+  const k=keyInfo(i);
+  const keyTxt=k.any?`${k.ret.length?k.ret.join('、'):'無'}\n\n身上留有鑰匙：${k.out.length?k.out.join('、'):'無'}\n留院鑰匙：${k.inClinic} 把（共 ${KEY_TOTAL} 把）`:'';
+  const base=[gv('dayNt'+i),keyTxt].filter(Boolean).join('\n');
+  return ecell(`${i}_n_eret`,'red',base,2);
  }).join('')}</tr>`;
-
  h+=`<tr><td colspan="8" class="foot"><b>本週待辦事項/重要訊息：</b><div class="body">${gv('weekTodo')}</div></td><td colspan="8" class="foot"><b>本週注意事項：</b><div class="body">${gv('weekNote')}</div></td></tr>`;
  out.innerHTML=h+'</table>';
  refreshHighlights();
@@ -1560,9 +1549,6 @@ function restoreAuto(){
 //       歸還：當天持有鑰匙、有上班、但當天不用關門且隔天不用開門的人，要歸還鑰匙，
 //       顯示在崗位表底下第二列「鑰匙歸還」（可手動修改）。
 const KEY_MAX=3;   // 同一人盡量不連續開門超過 3 天
-const NO_KEY=['稜禎'];   // 不參與開門／關門（與支援人力相同，只當值班主管或行政）
-const keyStaff=()=>ALL_WORKERS.slice(0,BASE_N).filter(n=>!NO_KEY.includes(n));
-
 const fmtD=dt=>`${dt.getFullYear()}-${dt.getMonth()+1}-${dt.getDate()}`;
 function keyDate(i){
  const y=impYearAD(),m=+gv('impMonth'),st=+gv('impWeek');
@@ -1574,104 +1560,51 @@ function tailClosers(){
  const d0=keyDate(0);if(!d0)return [];
  const tail=readLS('clinicKeyTail','{}');
  const prev=new Date(d0.getFullYear(),d0.getMonth(),d0.getDate()-1);
-//  return tail.end===fmtD(prev)?(tail.closers||[]):[];
- return tail.end===fmtD(prev)?(tail.closers||[]).filter(n=>!NO_KEY.includes(n)):[];
-
+ return tail.end===fmtD(prev)?(tail.closers||[]):[];
 }
 // 回傳警告陣列；只動「鑰匙」勾選框，不影響其他欄位
 // 早診鑰匙列＝開門者（1 位）；晚診鑰匙列＝關門者（1 位）
-// function autoKeys(){
-//  const staff=ALL_WORKERS.slice(0,BASE_N);          // 只有正式人員，支援人力不列入
-//  const ck=(pre,d,s,k)=>document.getElementById(`${pre}${d}_${s}_${k}`);
-//  const warn=[];
-//  let streak={},cnt={},closeCnt={};
-//  staff.forEach(n=>{streak[n]=0;cnt[n]=0;closeCnt[n]=0});
-//  const d0=keyDate(0);
-//  if(d0){                                            // 接續上週的連續開門天數
-//   const tail=readLS('clinicKeyTail','{}');
-//   const prev=new Date(d0.getFullYear(),d0.getMonth(),d0.getDate()-1);
-//   if(tail.end===fmtD(prev))staff.forEach(n=>{streak[n]=(tail.streak&&tail.streak[n])||0});
-//  }
-//  let lastClosers=[];
-//  for(let d=0;d<7;d++){
-//   staff.forEach((n,k)=>[0,2].forEach(s=>{const e=ck('k',d,s,k);if(e)e.checked=false}));
-//   const isW=(n,s)=>{const e=ck('w',d,s,ALL_WORKERS.indexOf(n));return !!(e&&e.checked)};
-//   const rank=(a,b)=>{
-//    const oa=streak[a]>=KEY_MAX?1:0,ob=streak[b]>=KEY_MAX?1:0;
-//    if(oa!==ob)return oa-ob;                         // 已連開 3 天的人往後排
-//    if(cnt[a]!==cnt[b])return cnt[a]-cnt[b];         // 本週開門次數少的優先
-//    if(streak[a]!==streak[b])return streak[a]-streak[b];
-//    return staff.indexOf(a)-staff.indexOf(b);
-//   };
-//   // 開門：有上早診的正式人員，挑 1 位
-//   const openers=staff.filter(n=>isW(n,0)).sort(rank);
-//   const opener=openers[0]||null;
-//   if(opener){
-//    cnt[opener]++;
-//    const e=ck('k',d,0,staff.indexOf(opener));if(e)e.checked=true;
-//    if(streak[opener]>=KEY_MAX)warn.push(`${dayLabel(d)}早診：${opener}已連續開門${streak[opener]+1}天（人手不足，無法避免）`);
-//   }else if(ALL_WORKERS.some(n=>isW(n,0))){
-//    warn.push(`${dayLabel(d)}早診：沒有正式人員上早診可開門，請手動指定`);
-//   }
-//   // 關門：有上晚診的正式人員，挑 1 位（關門次數少的優先）
-//   const closers=staff.filter(n=>isW(n,2)).sort((a,b)=>(closeCnt[a]-closeCnt[b])||rank(a,b));
-//   const closer=closers[0]||null;
-//   if(closer){
-//    closeCnt[closer]++;
-//    const e=ck('k',d,2,staff.indexOf(closer));if(e)e.checked=true;
-//   }else if(ALL_WORKERS.some(n=>isW(n,2))){
-//    warn.push(`${dayLabel(d)}晚診：沒有正式人員上晚診可關門，請手動指定`);
-//   }
-//   lastClosers=closer?[closer]:[];
-//   staff.forEach(n=>{streak[n]=(n===opener)?streak[n]+1:0});
-//  }
-//  const d6=keyDate(6);
-//  if(d6)writeLS('clinicKeyTail',{end:fmtD(d6),streak,closers:lastClosers});
-//  return warn;
-// }
-// 回傳警告陣列；只動「鑰匙」勾選框，不影響其他欄位
-// 早診鑰匙列＝開門者（1 位）；晚診鑰匙列＝關門者（1 位）
-// 只有正式人員參與，稜禎與支援人力都不列入
 function autoKeys(){
- const staff=keyStaff();
- const kid=n=>ALL_WORKERS.indexOf(n);            // 勾選框編號（與 keyChips 相同）
+ const staff=ALL_WORKERS.slice(0,BASE_N);          // 只有正式人員，支援人力不列入
  const ck=(pre,d,s,k)=>document.getElementById(`${pre}${d}_${s}_${k}`);
  const warn=[];
- const streak={},cnt={},closeCnt={};
+ let streak={},cnt={},closeCnt={};
  staff.forEach(n=>{streak[n]=0;cnt[n]=0;closeCnt[n]=0});
  const d0=keyDate(0);
- if(d0){                                          // 接續上週的連續開門天數
+ if(d0){                                            // 接續上週的連續開門天數
   const tail=readLS('clinicKeyTail','{}');
   const prev=new Date(d0.getFullYear(),d0.getMonth(),d0.getDate()-1);
   if(tail.end===fmtD(prev))staff.forEach(n=>{streak[n]=(tail.streak&&tail.streak[n])||0});
  }
  let lastClosers=[];
  for(let d=0;d<7;d++){
-  staff.forEach(n=>[0,2].forEach(s=>{const e=ck('k',d,s,kid(n));if(e)e.checked=false}));
-  const isW=(n,s)=>{const e=ck('w',d,s,kid(n));return !!(e&&e.checked)};
+  staff.forEach((n,k)=>[0,2].forEach(s=>{const e=ck('k',d,s,k);if(e)e.checked=false}));
+  const isW=(n,s)=>{const e=ck('w',d,s,ALL_WORKERS.indexOf(n));return !!(e&&e.checked)};
   const rank=(a,b)=>{
    const oa=streak[a]>=KEY_MAX?1:0,ob=streak[b]>=KEY_MAX?1:0;
-   if(oa!==ob)return oa-ob;                       // 已連開 3 天的人往後排
-   if(cnt[a]!==cnt[b])return cnt[a]-cnt[b];       // 本週開門次數少的優先
+   if(oa!==ob)return oa-ob;                         // 已連開 3 天的人往後排
+   if(cnt[a]!==cnt[b])return cnt[a]-cnt[b];         // 本週開門次數少的優先
    if(streak[a]!==streak[b])return streak[a]-streak[b];
    return staff.indexOf(a)-staff.indexOf(b);
   };
-  // 開門：有上早診的正式人員（不含稜禎），挑 1 位
-  const opener=staff.filter(n=>isW(n,0)).sort(rank)[0]||null;
+  // 開門：有上早診的正式人員，挑 1 位
+  const openers=staff.filter(n=>isW(n,0)).sort(rank);
+  const opener=openers[0]||null;
   if(opener){
    cnt[opener]++;
-   const e=ck('k',d,0,kid(opener));if(e)e.checked=true;
+   const e=ck('k',d,0,staff.indexOf(opener));if(e)e.checked=true;
    if(streak[opener]>=KEY_MAX)warn.push(`${dayLabel(d)}早診：${opener}已連續開門${streak[opener]+1}天（人手不足，無法避免）`);
   }else if(ALL_WORKERS.some(n=>isW(n,0))){
-   warn.push(`${dayLabel(d)}早診：沒有可開門的正式人員（稜禎、支援人力不開門），請手動指定`);
+   warn.push(`${dayLabel(d)}早診：沒有正式人員上早診可開門，請手動指定`);
   }
-  // 關門：有上晚診的正式人員（不含稜禎），挑 1 位（關門次數少的優先）
-  const closer=staff.filter(n=>isW(n,2)).sort((a,b)=>(closeCnt[a]-closeCnt[b])||rank(a,b))[0]||null;
+  // 關門：有上晚診的正式人員，挑 1 位（關門次數少的優先）
+  const closers=staff.filter(n=>isW(n,2)).sort((a,b)=>(closeCnt[a]-closeCnt[b])||rank(a,b));
+  const closer=closers[0]||null;
   if(closer){
    closeCnt[closer]++;
-   const e=ck('k',d,2,kid(closer));if(e)e.checked=true;
+   const e=ck('k',d,2,staff.indexOf(closer));if(e)e.checked=true;
   }else if(ALL_WORKERS.some(n=>isW(n,2))){
-   warn.push(`${dayLabel(d)}晚診：沒有可關門的正式人員（稜禎、支援人力不關門），請手動指定`);
+   warn.push(`${dayLabel(d)}晚診：沒有正式人員上晚診可關門，請手動指定`);
   }
   lastClosers=closer?[closer]:[];
   staff.forEach(n=>{streak[n]=(n===opener)?streak[n]+1:0});
@@ -1680,7 +1613,6 @@ function autoKeys(){
  if(d6)writeLS('clinicKeyTail',{end:fmtD(d6),streak,closers:lastClosers});
  return warn;
 }
-
 // 某天需要歸還鑰匙的人（依目前鑰匙勾選與上班勾選即時計算，手動改鑰匙也會跟著變）
 // 持有鑰匙者＝當天開門者、當天關門者、昨天關門把鑰匙帶回家的人；
 // 其中當天有上班、不用關門、隔天也不用開門者，要歸還。
@@ -1694,7 +1626,7 @@ function keyInfo(d){
  const ret=holders.filter(n=>works(n)&&!closeToday.includes(n)&&!nextOpen.includes(n));
  // 當天結束後仍帶在身上的鑰匙：沒歸還的持有人＋隔天要開門者；其餘留在院所內
  const out=new Set([...holders.filter(n=>!ret.includes(n)),...nextOpen]);
- return {ret,any:holders.length>0,inClinic:Math.max(0,KEY_TOTAL-out.size)};
+ return {ret,any:holders.length>0||out.size>0,out:[...out],inClinic:Math.max(0,KEY_TOTAL-out.size)};
 }
 const keyReturns=d=>keyInfo(d).ret;
 function redoKeys(){
