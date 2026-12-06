@@ -221,6 +221,7 @@ table.sheet{table-layout:fixed;min-width:960px;font-size:14px;background:#fff}
 <b>稜禎</b>預設只當值班主管，不會被排到櫃檯、藥局或後場（可在「崗位權限設定」調整每個人可擔任的崗位）。<br>
 值班主管依順位自動決定：稜禎 → 欣蓓 → 湞葶 → 佳怡 → 宜姗 → 博鈴 → 韋誠 → 佳愉 → 建凱 → 雅貞。<br>
 每診上方可編輯<b>醫師</b>（預設為門診表，可改文字與底色），早診與晚診可<b>勾選鑰匙</b>人員。<br>
+<b>鑰匙自動排序</b>：院所有 3 把鑰匙，由<b>有上早診的正式人員</b>開門（支援人力不列入），同一人盡量不連續開門超過 3 天；每天晚診至少要有 1 位持鑰匙者上晚診負責關門；歸還鑰匙只要持鑰匙者當天有上班（早／午／晚任一診）即可。按「自動公平排崗」或「🔑 只重排鑰匙」都會自動勾選，仍可手動修改。<br>
 <b style="color:#b42318">有行政事項的同仁以行政為主，不會被排入櫃檯、藥局、後場，也不會被當作值班主管；其餘上班人員則優先補滿三個崗位，多出的人會列在「備」。</b>
 </div>
 </details>
@@ -269,6 +270,7 @@ table.sheet{table-layout:fixed;min-width:960px;font-size:14px;background:#fff}
 <button onclick="run()">⚡ 自動公平排崗</button>
 <button class="secondary" onclick="printSheet()">🖨️ 列印／存 PDF</button>
 <button class="secondary" id="pngBtn" onclick="exportPNG()">🖼️ 產生 A4 圖檔 (PNG)</button>
+<button class="secondary" onclick="redoKeys()">🔑 只重排鑰匙</button>
 <button class="secondary" onclick="clearWeek()">🧹 清空本週勾選</button>
 </div>
 <div id="msg" class="notice hint">請先匯入班表，或手動勾選各診別上班人員。</div>
@@ -745,7 +747,7 @@ function renderSupPanel(){
  if(el){
   el.innerHTML=SUPLIST.length?'<div class="notice" style="background:#eef6ff;border:1px solid #bfd7f3"><b>🤝 本月支援人力：</b>'+
    SUPLIST.map(x=>`${esc(x.name)}<span class="hint">（${esc(x.full)}${x.from?`・${esc(x.from)}支援`:''}）</span>`).join('、')+
-   '<div class="hint" style="margin-top:6px">支援班別在其所在列以藍色格子標示，數字＝該診上班，會和正式人員一起排入崗位。可擔任的崗位請到下方「崗位權限設定」調整。</div></div>':'';
+   '<div class="hint" style="margin-top:6px">支援班別在其所在列以藍色格子標示，數字＝該診上班，會和正式人員一起排入崗位。可擔任的崗位請到下方「崗位權限設定」調整。支援人力不列入鑰匙（開門／關門）人員。</div></div>':'';
  }
  renderRolePanel();
  if(typeof refreshHighlights==='function')refreshHighlights();
@@ -767,7 +769,7 @@ function init(){
      <div class="docrow"><span>醫師</span><input class="doc" id="doc${i}_${j}" value="${DOC_DEFAULT[i][j][0]}" oninput="refreshSheet()"><select id="dc${i}_${j}" onchange="refreshSheet()">${colorOptions(DOC_DEFAULT[i][j][1])}</select></div>
      <div class="sec-label">上班人員 <small>點選姓名切換</small><button type="button" class="mini secondary" onclick="clearShift(${i},${j})">清除</button></div>
      <div class="chips" id="wc${i}_${j}">${workChips(i,j)}</div>
-     ${j!==1?`<div class="keywrap"><div class="sec-label">🔑 鑰匙 <small>勾選持鑰匙人員</small></div><div class="chips" id="kc${i}_${j}">${keyChips(i,j)}</div></div>`:''}
+     ${j!==1?`<div class="keywrap"><div class="sec-label">🔑 鑰匙 <small>${j===0?'開門（勾選持鑰匙人員）':'關門（持鑰匙且上晚診）'}</small></div><div class="chips" id="kc${i}_${j}">${keyChips(i,j)}</div></div>`:''}
      <div class="admin-wrap">
       <div class="admin-label">📌 行政事項（紅字）</div>
       <div class="admin-rows" id="adm${i}_${j}">${adminRowHTML()}</div>
@@ -1536,6 +1538,88 @@ function restoreAuto(){
 }
 
 
+/* ---------- 鑰匙自動排序 ---------- */
+// 規則：院所有 3 把鑰匙，由「有上早診的正式人員」開門（支援人力不列入）；
+//       同一人盡量不連續開門超過 3 天；
+//       每天晚診至少 1 位持鑰匙者上晚診負責關門；
+//       歸還：持鑰匙者只要當天有上班（早／午／晚任一診）即可，不另外限制。
+const KEY_COUNT=3,KEY_MAX=3;   // 3 把鑰匙；同一人盡量不連續開門超過 3 天
+const fmtD=dt=>`${dt.getFullYear()}-${dt.getMonth()+1}-${dt.getDate()}`;
+function keyDate(i){
+ const y=impYearAD(),m=+gv('impMonth'),st=+gv('impWeek');
+ if(!y||!m||isNaN(st)||gv('impWeek')==='')return null;
+ return new Date(y,m-1,st+i);
+}
+// 回傳警告陣列；只動「鑰匙」勾選框，不影響其他欄位
+// 早診鑰匙列＝開門者（3 位持鑰匙者）；晚診鑰匙列＝關門者（持鑰匙且上晚診者）
+function autoKeys(){
+ const staff=ALL_WORKERS.slice(0,BASE_N);          // 只有正式人員，支援人力不列入
+ const ck=(pre,d,s,k)=>document.getElementById(`${pre}${d}_${s}_${k}`);
+ const warn=[];
+ let streak={},cnt={},closeCnt={};
+ staff.forEach(n=>{streak[n]=0;cnt[n]=0;closeCnt[n]=0});
+ const d0=keyDate(0);
+ if(d0){                                            // 接續上週的連續開門天數
+  const tail=readLS('clinicKeyTail','{}');
+  const prev=new Date(d0.getFullYear(),d0.getMonth(),d0.getDate()-1);
+  if(tail.end===fmtD(prev))staff.forEach(n=>{streak[n]=(tail.streak&&tail.streak[n])||0});
+ }
+ for(let d=0;d<7;d++){
+  staff.forEach((n,k)=>[0,2].forEach(s=>{const e=ck('k',d,s,k);if(e)e.checked=false}));
+  const isW=(n,s)=>{const e=ck('w',d,s,ALL_WORKERS.indexOf(n));return !!(e&&e.checked)};
+  const cand=staff.filter(n=>isW(n,0));            // 有上早診者才能開門
+  const rank=(a,b)=>{
+   const oa=streak[a]>=KEY_MAX?1:0,ob=streak[b]>=KEY_MAX?1:0;
+   if(oa!==ob)return oa-ob;                         // 已連開 3 天的人往後排
+   if(cnt[a]!==cnt[b])return cnt[a]-cnt[b];         // 本週開門次數少的優先
+   if(streak[a]!==streak[b])return streak[a]-streak[b];
+   return staff.indexOf(a)-staff.indexOf(b);
+  };
+  const sorted=cand.slice().sort(rank);
+  const holders=[];
+
+  // 1) 先挑關門者：持鑰匙者中至少 1 位要上晚診（＝早、晚診都上班）
+  const closers=sorted.filter(n=>isW(n,2));
+  const eveExists=ALL_WORKERS.some(n=>isW(n,2));
+  if(closers.length){
+   // 關門次數少的優先，其次依開門排序
+   const c=closers.slice().sort((a,b)=>(closeCnt[a]-closeCnt[b])||rank(a,b))[0];
+   holders.push(c);
+  }
+  // 2) 其餘持鑰匙者依開門排序補滿
+  sorted.forEach(n=>{if(holders.length<KEY_COUNT&&!holders.includes(n))holders.push(n)});
+
+  holders.forEach(n=>{
+   cnt[n]++;
+   const e=ck('k',d,0,staff.indexOf(n));if(e)e.checked=true;
+   if(streak[n]>=KEY_MAX)warn.push(`${dayLabel(d)}早診：${n}已連續開門${streak[n]+1}天（人手不足，無法避免）`);
+  });
+
+  // 關門：持鑰匙者中有上晚診的人（至少 1 位），標在晚診鑰匙列
+  const closing=holders.filter(n=>isW(n,2));
+  closing.forEach(n=>{
+   closeCnt[n]++;
+   const e=ck('k',d,2,staff.indexOf(n));if(e)e.checked=true;
+  });
+  if(eveExists&&!closing.length)
+   warn.push(`${dayLabel(d)}晚診：沒有同時上早診與晚診的正式人員可持鑰匙關門，請手動指定`);
+  // 歸還：持鑰匙者只要當天有上班（早／午／晚任一診）即可歸還，不另外限制
+
+  staff.forEach(n=>{streak[n]=holders.includes(n)?streak[n]+1:0});
+ }
+ const d6=keyDate(6);
+ if(d6)writeLS('clinicKeyTail',{end:fmtD(d6),streak});
+ return warn;
+}
+function redoKeys(){
+ const w=autoKeys();
+ renderSheet();
+ document.getElementById('msg').innerHTML=w.length
+  ?`<b style="color:#b42318">🔑 鑰匙已重排，但有提醒：${w.join('；')}</b>`
+  :'<b style="color:#16803c">🔑 鑰匙已重新排序（開門：早診上班者、連續不超過3天；關門：晚診至少1位持鑰匙者；歸還：持鑰匙者有上班即可）。</b>';
+}
+
+
 /* ---------- 列印：固定 A4 直式、邊界 5mm，崗位表自動縮放撐滿一頁 ---------- */
 function fitPrint(){
  const t=document.querySelector('#out table.sheet');if(!t)return;
@@ -1936,10 +2020,14 @@ function run(){
  }
 
  refineWeek();
+ const keyWarn=autoKeys();   // 排崗同時排鑰匙（須在 renderSheet 之前）
  R.forEach(r=>{if(r.extras&&r.extras.length)info.push(`${dayLabel(r.d)}${S[r.s]}：${r.extras.join('、')}`)});
  renderSheet();
  document.getElementById('msg').innerHTML=warn.length?`<b style="color:#b42318">⚠️ ${warn.join('；')}</b>`:`<b style="color:#16803c">✅ 完成！行政人員已排除，其餘人員已依限制與歷史次數優先補滿三個崗位。</b>`;
  if(info.length)document.getElementById('msg').innerHTML+=`<div style="margin-top:6px">ℹ️ 以下診次有人沒排進櫃檯／藥局／後場（人數超過三個崗位，或該人員設定為僅行政），已列在崗位表「備」列：${info.join('；')}</div>`;
+ document.getElementById('msg').innerHTML+=keyWarn.length
+  ?`<div style="margin-top:6px;color:#b42318">🔑 鑰匙提醒：${keyWarn.join('；')}</div>`
+  :'<div style="margin-top:6px;color:#16803c">🔑 鑰匙已自動排序（早診開門、晚診有持鑰匙者關門）。</div>';
 
  if(SUPLIST.length){
   const C=countFromSheet();
