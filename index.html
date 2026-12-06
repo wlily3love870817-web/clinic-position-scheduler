@@ -221,7 +221,7 @@ table.sheet{table-layout:fixed;min-width:960px;font-size:14px;background:#fff}
 <b>稜禎</b>預設只當值班主管，不會被排到櫃檯、藥局或後場（可在「崗位權限設定」調整每個人可擔任的崗位）。<br>
 值班主管依順位自動決定：稜禎 → 欣蓓 → 湞葶 → 佳怡 → 宜姗 → 博鈴 → 韋誠 → 佳愉 → 建凱 → 雅貞。<br>
 每診上方可編輯<b>醫師</b>（預設為門診表，可改文字與底色），早診與晚診可<b>勾選鑰匙</b>人員。<br>
-<b>鑰匙自動排序</b>：每天只需 <b>1 位有上早診的正式人員</b>開門（支援人力不列入），同一人盡量不連續開門超過 3 天；每天晚診由 1 位正式人員關門。持有鑰匙（開門者、關門者、前一晚帶鑰匙回家者）但當天不用關門、隔天不用開門的人，要歸還鑰匙，名單會顯示在崗位表底下第二列「注意事項」（可直接點擊修改）。按「自動公平排崗」或「🔑 只重排鑰匙」都會自動勾選，仍可手動修改。<br>
+<b>鑰匙自動排序</b>：每天只需 <b>1 位有上早診的正式人員</b>開門（支援人力不列入），同一人盡量不連續開門超過 3 天；每天晚診由 1 位正式人員關門。持有鑰匙（開門者、關門者、前一晚帶鑰匙回家者）但當天不用關門、隔天不用開門的人，要歸還鑰匙，名單會顯示在崗位表底下第二列「鑰匙歸還」（可直接點擊修改）。按「自動公平排崗」或「🔑 只重排鑰匙」都會自動勾選，仍可手動修改。<br>
 <b style="color:#b42318">有行政事項的同仁以行政為主，不會被排入櫃檯、藥局、後場，也不會被當作值班主管；其餘上班人員則優先補滿三個崗位，多出的人會列在「備」。</b>
 </div>
 </details>
@@ -1129,9 +1129,10 @@ function renderSheet(){
   }
  }
  h+=`<tr><td colspan="2" class="lbl">注意事項</td><td colspan="14" class="red" style="text-align:center">${esc2(gv('noteAll'))}</td></tr>`;
- h+=`<tr><td colspan="2" class="lbl">注意事項</td>${days.map(i=>{
-  const ret=keyReturns(i);
-  const base=[gv('dayNt'+i),ret.length?`歸還鑰匙：${ret.join('、')}`:''].filter(Boolean).join('\n');
+ h+=`<tr><td colspan="2" class="lbl">鑰匙歸還</td>${days.map(i=>{
+  const k=keyInfo(i);
+  const keyTxt=k.any?`${k.ret.length?k.ret.join('、'):'無'}\n\n已歸還留院鑰匙：${k.inClinic} 把（共 ${KEY_TOTAL} 把）`:'';
+  const base=[gv('dayNt'+i),keyTxt].filter(Boolean).join('\n');
   return ecell(`${i}_n_eret`,'red',base,2);
  }).join('')}</tr>`;
  h+=`<tr><td colspan="8" class="foot"><b>本週待辦事項/重要訊息：</b><div class="body">${gv('weekTodo')}</div></td><td colspan="8" class="foot"><b>本週注意事項：</b><div class="body">${gv('weekNote')}</div></td></tr>`;
@@ -1546,7 +1547,7 @@ function restoreAuto(){
 // 規則：每天早診只需 1 位正式人員持鑰匙開門（支援人力不列入），同一人盡量不連續開門超過 3 天；
 //       每天晚診由 1 位正式人員持鑰匙關門；
 //       歸還：當天持有鑰匙、有上班、但當天不用關門且隔天不用開門的人，要歸還鑰匙，
-//       顯示在崗位表底下第二列「注意事項」（可手動修改）。
+//       顯示在崗位表底下第二列「鑰匙歸還」（可手動修改）。
 const KEY_MAX=3;   // 同一人盡量不連續開門超過 3 天
 const fmtD=dt=>`${dt.getFullYear()}-${dt.getMonth()+1}-${dt.getDate()}`;
 function keyDate(i){
@@ -1615,20 +1616,25 @@ function autoKeys(){
 // 某天需要歸還鑰匙的人（依目前鑰匙勾選與上班勾選即時計算，手動改鑰匙也會跟著變）
 // 持有鑰匙者＝當天開門者、當天關門者、昨天關門把鑰匙帶回家的人；
 // 其中當天有上班、不用關門、隔天也不用開門者，要歸還。
-function keyReturns(d){
+const KEY_TOTAL=3;   // 院所只有 3 把鑰匙
+function keyInfo(d){
  const works=n=>[0,1,2].some(s=>{const e=document.getElementById(`w${d}_${s}_${ALL_WORKERS.indexOf(n)}`);return !!(e&&e.checked)});
  const closeToday=getKeys(d,2);
  const prevC=d>0?getKeys(d-1,2):tailClosers();
  const nextOpen=d<6?getKeys(d+1,0):[];            // 週日隔天是下週，無法得知
  const holders=[...new Set([...getKeys(d,0),...closeToday,...prevC])];
- return holders.filter(n=>works(n)&&!closeToday.includes(n)&&!nextOpen.includes(n));
+ const ret=holders.filter(n=>works(n)&&!closeToday.includes(n)&&!nextOpen.includes(n));
+ // 當天結束後仍帶在身上的鑰匙：沒歸還的持有人＋隔天要開門者；其餘留在院所內
+ const out=new Set([...holders.filter(n=>!ret.includes(n)),...nextOpen]);
+ return {ret,any:holders.length>0,inClinic:Math.max(0,KEY_TOTAL-out.size)};
 }
+const keyReturns=d=>keyInfo(d).ret;
 function redoKeys(){
  const w=autoKeys();
  renderSheet();
  document.getElementById('msg').innerHTML=w.length
   ?`<b style="color:#b42318">🔑 鑰匙已重排，但有提醒：${w.join('；')}</b>`
-  :'<b style="color:#16803c">🔑 鑰匙已重新排序（每天 1 人開門、連續不超過3天；每天 1 人關門；歸還名單顯示在第二列注意事項）。</b>';
+  :'<b style="color:#16803c">🔑 鑰匙已重新排序（每天 1 人開門、連續不超過3天；每天 1 人關門；歸還名單顯示在「鑰匙歸還」列）。</b>';
 }
 
 
@@ -2039,7 +2045,7 @@ function run(){
  if(info.length)document.getElementById('msg').innerHTML+=`<div style="margin-top:6px">ℹ️ 以下診次有人沒排進櫃檯／藥局／後場（人數超過三個崗位，或該人員設定為僅行政），已列在崗位表「備」列：${info.join('；')}</div>`;
  document.getElementById('msg').innerHTML+=keyWarn.length
   ?`<div style="margin-top:6px;color:#b42318">🔑 鑰匙提醒：${keyWarn.join('；')}</div>`
-  :'<div style="margin-top:6px;color:#16803c">🔑 鑰匙已自動排序（每天 1 人開門、1 人關門，歸還名單見第二列注意事項）。</div>';
+  :'<div style="margin-top:6px;color:#16803c">🔑 鑰匙已自動排序（每天 1 人開門、1 人關門，歸還名單見「鑰匙歸還」列）。</div>';
 
  if(SUPLIST.length){
   const C=countFromSheet();
