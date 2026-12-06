@@ -1133,7 +1133,7 @@ function renderSheet(){
   const k=keyInfo(i);
   const keyTxt=k.any?`${k.ret.length?k.ret.join('、'):'無'}\n\n身上留有鑰匙：${k.out.length?k.out.join('、'):'無'}\n留院鑰匙：${k.inClinic} 把（共 ${KEY_TOTAL} 把）`:'';
   const base=[gv('dayNt'+i),keyTxt].filter(Boolean).join('\n');
-  return ecell(`${i}_n_eret`,'pink',base,2);
+  return ecell(`${i}_n_eret`,'black',base,2);
  }).join('')}</tr>`;
  h+=`<tr><td colspan="8" class="foot"><b>本週待辦事項/重要訊息：</b><div class="body">${gv('weekTodo')}</div></td><td colspan="8" class="foot"><b>本週注意事項：</b><div class="body">${gv('weekNote')}</div></td></tr>`;
  out.innerHTML=h+'</table>';
